@@ -1,11 +1,18 @@
-from flask import Flask, request, render_template
+import os
 
-from services.rag_service import process_pdf, search_chunks
+from flask import Flask, request, render_template
+from werkzeug.utils import secure_filename
+
+from services.rag_service import process_pdfs, search_chunks
 
 
 app = Flask(__name__)
 
+UPLOAD_FOLDER = "uploads"
+os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
+# In-memory session state (single-user dev server).
+# Re-uploading a PDF replaces this; asking further questions re-uses it.
 chunks = None
 embeddings = None
 index = None
@@ -21,14 +28,28 @@ def home():
 
     if request.method == "POST":
 
-        pdf = request.files.get("pdf")
+        # Only keep files that were actually selected (an empty file
+        # input still shows up in getlist() with filename == "").
+        pdf_files = [
+            f for f in request.files.getlist("pdf")
+            if f and f.filename
+        ]
+
         question = request.form.get("question", "").strip()
 
-        # Process PDF when a new PDF is uploaded
-        if pdf and pdf.filename:
+        # Process PDF(s) when new file(s) are uploaded
+        if pdf_files:
 
-            if not pdf.filename.lower().endswith(".pdf"):
-                message = "Please upload a PDF file."
+            invalid = [
+                f.filename for f in pdf_files
+                if not f.filename.lower().endswith(".pdf")
+            ]
+
+            if invalid:
+                message = (
+                    "Please upload PDF files only. Invalid file(s): "
+                    + ", ".join(invalid)
+                )
 
                 return render_template(
                     "index.html",
@@ -36,15 +57,36 @@ def home():
                     message=message
                 )
 
-            pdf_path = "uploads/" + pdf.filename
+            try:
 
-            pdf.save(pdf_path)
+                pdf_paths = []
 
-            chunks, embeddings, index = process_pdf(pdf_path)
+                for f in pdf_files:
+                    filename = secure_filename(f.filename)
+                    pdf_path = os.path.join(UPLOAD_FOLDER, filename)
+                    f.save(pdf_path)
+                    pdf_paths.append(pdf_path)
 
-            message = "PDF uploaded and processed successfully."
+                chunks, embeddings, index = process_pdfs(pdf_paths)
 
-        # Check whether a PDF has been processed
+                names = ", ".join(os.path.basename(p) for p in pdf_paths)
+                message = (
+                    f"{len(pdf_paths)} PDF(s) uploaded and processed "
+                    f"successfully ({names}). You can now ask questions."
+                )
+
+            except Exception as e:
+
+                chunks, embeddings, index = None, None, None
+                message = f"Could not process the PDF(s): {e}"
+
+                return render_template(
+                    "index.html",
+                    answer=answer,
+                    message=message
+                )
+
+        # Answer the question against whatever has been processed so far
         if question:
 
             if index is None:
@@ -53,11 +95,14 @@ def home():
 
             else:
 
-                answer = search_chunks(
-                    question,
-                    chunks,
-                    index
-                )
+                try:
+                    answer = search_chunks(
+                        question,
+                        chunks,
+                        index
+                    )
+                except Exception as e:
+                    answer = f"Error while answering the question: {e}"
 
         else:
 
@@ -72,4 +117,4 @@ def home():
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(debug=True, use_reloader=False)

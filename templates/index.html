@@ -88,6 +88,58 @@
             border-color: #4f46e5;
         }
 
+        .dropzone {
+            border: 2px dashed #a5b4fc;
+            border-radius: 12px;
+            background: #f5f6ff;
+            padding: 18px;
+            text-align: center;
+            transition: background 0.15s, border-color 0.15s;
+        }
+
+        .dropzone.drag {
+            background: #e0e7ff;
+            border-color: #4f46e5;
+        }
+
+        .dropzone p {
+            margin: 0 0 10px 0;
+        }
+
+        .file-list {
+            list-style: none;
+            padding: 0;
+            margin: 14px 0 0 0;
+        }
+
+        .file-list li {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            padding: 8px 12px;
+            margin-bottom: 6px;
+            background: #f3f4f6;
+            border-radius: 8px;
+            font-size: 14px;
+            word-break: break-all;
+        }
+
+        .file-list .remove {
+            width: auto;
+            margin: 0;
+            padding: 4px 10px;
+            background: #ef4444;
+            font-size: 13px;
+        }
+
+        .file-count {
+            font-weight: bold;
+            margin-top: 12px;
+            font-size: 14px;
+            color: #4f46e5;
+        }
+
         .hint {
             color: #6b7280;
             font-size: 14px;
@@ -264,27 +316,6 @@
     </style>
 </head>
 
-<script>
-    const form = document.querySelector("form");
-    const button = document.getElementById("askButton");
-    const loadingOverlay = document.getElementById("loadingOverlay");
-
-    form.addEventListener("submit", function (event) {
-
-        event.preventDefault();
-
-        loadingOverlay.style.display = "flex";
-
-        button.disabled = true;
-        button.innerText = "Processing...";
-
-        // Give the browser time to display the animation
-        setTimeout(function () {
-            form.submit();
-        }, 500);
-
-    });
-</script>
 
 <body>
 
@@ -297,7 +328,7 @@
             <h1>AI Document Assistant</h1>
 
             <p>
-                Upload a PDF and ask questions using AI-powered document retrieval.
+                Upload one or more PDFs and ask questions using AI-powered document retrieval.
             </p>
 
         </div>
@@ -319,19 +350,30 @@
             <form method="POST" enctype="multipart/form-data">
 
                 <label class="label">
-                    Select a PDF
+                    Select PDF files
                 </label>
 
-                <input
-                    type="file"
-                    name="pdf"
-                    accept=".pdf"
-                >
+                <div class="dropzone" id="dropzone">
 
-                <p class="hint">
-                    Upload a PDF document that you want to ask questions about.
-                </p>
+                    <p><strong>Choose one or more PDFs</strong> or drag and drop them here</p>
 
+                    <input
+                        type="file"
+                        id="pdfInput"
+                        name="pdf"
+                        accept=".pdf,application/pdf"
+                        multiple
+                    >
+
+                    <p class="hint">
+                        Hold Ctrl (or Shift) to select several PDFs at once.
+                        You can also choose files again to add more to the list.
+                    </p>
+
+                </div>
+
+                <div class="file-count" id="fileCount"></div>
+                <ul class="file-list" id="fileList"></ul>
 
                 <br>
 
@@ -377,19 +419,94 @@
 
     </div>
 
+    <div class="loading-overlay" id="loadingOverlay">
+
+        <div class="spinner"></div>
+
+        <div class="loading-title">
+            Processing...
+        </div>
+
+        <div class="loading-subtitle">
+            AI is analyzing your document. Please wait.
+        </div>
+
+    </div>
+
+    <script>
+        const form = document.querySelector("form");
+        const button = document.getElementById("askButton");
+        const loadingOverlay = document.getElementById("loadingOverlay");
+        const input = document.getElementById("pdfInput");
+        const dropzone = document.getElementById("dropzone");
+        const fileList = document.getElementById("fileList");
+        const fileCount = document.getElementById("fileCount");
+
+        let selected = [];
+
+        function sync() {
+            // push our accumulated list back into the real file input
+            const dt = new DataTransfer();
+            selected.forEach(function (f) { dt.items.add(f); });
+            input.files = dt.files;
+
+            fileList.innerHTML = "";
+            selected.forEach(function (f, i) {
+                const li = document.createElement("li");
+                const name = document.createElement("span");
+                name.textContent = "\uD83D\uDCC4 " + f.name;
+                const rm = document.createElement("button");
+                rm.type = "button";
+                rm.className = "remove";
+                rm.textContent = "Remove";
+                rm.addEventListener("click", function () {
+                    selected.splice(i, 1);
+                    sync();
+                });
+                li.appendChild(name);
+                li.appendChild(rm);
+                fileList.appendChild(li);
+            });
+
+            fileCount.textContent = selected.length
+                ? selected.length + " PDF file(s) selected"
+                : "";
+        }
+
+        function addFiles(files) {
+            Array.from(files).forEach(function (f) {
+                const isPdf = f.name.toLowerCase().endsWith(".pdf");
+                const dup = selected.some(function (s) {
+                    return s.name === f.name && s.size === f.size;
+                });
+                if (isPdf && !dup) { selected.push(f); }
+            });
+            sync();
+        }
+
+        input.addEventListener("change", function () { addFiles(input.files); });
+
+        ["dragenter", "dragover"].forEach(function (ev) {
+            dropzone.addEventListener(ev, function (e) {
+                e.preventDefault();
+                dropzone.classList.add("drag");
+            });
+        });
+        ["dragleave", "drop"].forEach(function (ev) {
+            dropzone.addEventListener(ev, function (e) {
+                e.preventDefault();
+                dropzone.classList.remove("drag");
+            });
+        });
+        dropzone.addEventListener("drop", function (e) { addFiles(e.dataTransfer.files); });
+
+        form.addEventListener("submit", function () {
+            loadingOverlay.style.display = "flex";
+            button.disabled = true;
+            button.innerText = "Processing...";
+        });
+    </script>
+
 </body>
 
-<div class="loading-overlay" id="loadingOverlay">
-
-    <div class="spinner"></div>
-
-    <div class="loading-title">
-        Processing...
-    </div>
-
-    <div class="loading-subtitle">
-        AI is analyzing your document. Please wait.
-    </div>
-
-</div>
 </html>
